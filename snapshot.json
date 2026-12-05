@@ -1,5 +1,5 @@
 {
-  "polledAt": "2026-12-05T19:55:37.535Z",
+  "polledAt": "2026-12-05T21:00:37.538Z",
   "appReachable": true,
   "source": "live",
   "overall": "operational",
@@ -15,7 +15,7 @@
       "key": "publishing",
       "label": "Scheduled publishing",
       "state": "operational",
-      "uptime90d": 98.09
+      "uptime90d": 98.13
     },
     {
       "key": "ai_drafting",
@@ -33,7 +33,7 @@
       "key": "campaigns",
       "label": "Campaigns",
       "state": "operational",
-      "uptime90d": 97.81
+      "uptime90d": 97.85
     }
   ],
   "incidents": []
