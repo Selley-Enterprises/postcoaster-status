@@ -1,8 +1,8 @@
 {
-  "polledAt": "2026-12-06T08:10:25.555Z",
+  "polledAt": "2026-12-06T08:15:25.541Z",
   "appReachable": true,
   "source": "live",
-  "overall": "down",
+  "overall": "operational",
   "note": null,
   "services": [
     {
@@ -15,12 +15,12 @@
       "key": "publishing",
       "label": "Scheduled publishing",
       "state": "operational",
-      "uptime90d": 98.64
+      "uptime90d": 98.69
     },
     {
       "key": "ai_drafting",
       "label": "AI drafting",
-      "state": "down",
+      "state": "operational",
       "uptime90d": 99.62
     },
     {
@@ -32,8 +32,8 @@
     {
       "key": "campaigns",
       "label": "Campaigns",
-      "state": "down",
-      "uptime90d": 98.31
+      "state": "operational",
+      "uptime90d": 98.36
     }
   ],
   "incidents": []
