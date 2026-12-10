@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { runProbe } from './index.mjs';
+import worker, { runProbe } from './index.mjs';
 
 const OWNER = 'Selley-Enterprises';
 const REPO = 'postcoaster-status';
@@ -151,6 +151,48 @@ test('dry-run does not create the data branch', async () => {
     assert.equal(fake.files.data, null);
     assert.equal(fake.calls.some((c) => c.method === 'POST' && c.url.endsWith('/git/refs')), false);
     assert.equal(fake.calls.some((c) => c.method === 'PUT'), false);
+  } finally {
+    globalThis.fetch = prev;
+  }
+});
+
+test('fetch fails closed with 403 when PROBE_TRIGGER_SECRET is unset', async () => {
+  let fetched = false;
+  const prev = globalThis.fetch;
+  globalThis.fetch = async () => {
+    fetched = true;
+    return new Response('should not be called', { status: 500 });
+  };
+  try {
+    const res = await worker.fetch(new Request('https://status-worker.example/?dryRun=1'), env);
+    assert.equal(res.status, 403);
+    assert.equal(fetched, false);
+  } finally {
+    globalThis.fetch = prev;
+  }
+});
+
+test('fetch returns 401 on wrong secret and redacts upstream errors on 500', async () => {
+  const prev = globalThis.fetch;
+  globalThis.fetch = async () => new Response('sensitive upstream body', { status: 502 });
+  const envWithSecret = { ...env, PROBE_TRIGGER_SECRET: 'super-secret-value' };
+  try {
+    const unauth = await worker.fetch(
+      new Request('https://status-worker.example/', { headers: { 'X-Probe-Secret': 'wrong' } }),
+      envWithSecret,
+    );
+    assert.equal(unauth.status, 401);
+
+    const fail = await worker.fetch(
+      new Request('https://status-worker.example/?dryRun=1', {
+        headers: { Authorization: 'Bearer super-secret-value' },
+      }),
+      envWithSecret,
+    );
+    assert.equal(fail.status, 500);
+    const body = await fail.json();
+    assert.equal(body.error, 'probe failed');
+    assert.equal(JSON.stringify(body).includes('sensitive upstream body'), false);
   } finally {
     globalThis.fetch = prev;
   }

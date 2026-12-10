@@ -124,7 +124,10 @@ function serviceRow(service) {
   title.appendChild(titleBody);
   article.appendChild(title);
 
-  const uptime = typeof service.uptime90d === 'number' ? service.uptime90d : null;
+  const rawUptime = typeof service.uptime90d === 'number' && Number.isFinite(service.uptime90d)
+    ? service.uptime90d
+    : null;
+  const uptime = rawUptime === null ? null : Math.max(0, Math.min(100, rawUptime));
   const wrap = el('div', 'pcs-uptime');
   const track = el('div', 'pcs-uptime-track');
   if (uptime !== null) {
