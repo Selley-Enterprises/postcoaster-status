@@ -1,8 +1,8 @@
 {
-  "polledAt": "2026-12-13T04:55:27.919Z",
+  "polledAt": "2026-12-13T05:00:27.923Z",
   "appReachable": true,
   "source": "live",
-  "overall": "down",
+  "overall": "operational",
   "note": null,
   "services": [
     {
@@ -20,7 +20,7 @@
     {
       "key": "ai_drafting",
       "label": "AI drafting",
-      "state": "down",
+      "state": "operational",
       "uptime90d": 99.41
     },
     {
@@ -32,7 +32,7 @@
     {
       "key": "campaigns",
       "label": "Campaigns",
-      "state": "down",
+      "state": "operational",
       "uptime90d": 99
     }
   ],
