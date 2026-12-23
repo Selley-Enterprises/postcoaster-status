@@ -20,6 +20,10 @@ export const TIMEOUT_MS = 10_000;
 // keeps us far under GitHub Pages' build-rate limits.
 export const HEARTBEAT_MS = 60 * 60 * 1000; // 1 hour
 
+// The app stamps each snapshot with `generatedAt`. A cached reply can still
+// arrive as a normal 200, so anything older than this is "last known", not live.
+export const MAX_SNAPSHOT_AGE_MS = 15 * 60 * 1000; // 15 minutes
+
 const STATE_RANK = { operational: 0, maintenance: 1, degraded: 2, down: 3 };
 const worst = (a, b) => (STATE_RANK[b] > STATE_RANK[a] ? b : a);
 
@@ -30,11 +34,14 @@ export const normalizeAppUrl = (url) => (url || DEFAULT_APP_URL).replace(/\/+$/,
 // Exported for tests and reuse.
 export function buildMonitorSnapshot({ statusResult, healthOk, previous, now }) {
   const iso = new Date(now).toISOString();
-  const live = statusResult && statusResult.ok && statusResult.snapshot;
+  const received = statusResult && statusResult.ok ? statusResult.snapshot : null;
+  const age = now - Date.parse(received?.generatedAt ?? '');
+  const live = Boolean(received) && age <= MAX_SNAPSHOT_AGE_MS;
+  const lastKnown = live ? received : (previous ?? received);
 
-  let services = live ? statusResult.snapshot.services : (previous?.services ?? []);
-  let incidents = live ? statusResult.snapshot.incidents : (previous?.incidents ?? []);
-  let overall = live ? statusResult.snapshot.overall : 'operational';
+  let services = lastKnown?.services ?? [];
+  let incidents = lastKnown?.incidents ?? [];
+  let overall = live ? received.overall : 'operational';
   let source = live ? 'live' : 'stale';
   let note = null;
 
@@ -45,7 +52,7 @@ export function buildMonitorSnapshot({ statusResult, healthOk, previous, now }) 
     note = 'PostCoaster is not responding. We are aware and investigating.';
     source = live ? 'live' : 'stale';
   } else if (!live) {
-    // Reachable, but we couldn't read the detailed status — show last-known and
+    // Reachable, but the detailed status is missing or old — show last-known and
     // flag it as possibly out of date rather than silently reporting all-clear.
     overall = worst(overall, 'degraded');
     note = 'Showing the last known status — live detail is temporarily unavailable.';

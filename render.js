@@ -33,6 +33,17 @@ const STATE_COPY = {
   },
 };
 
+// Never present a state we don't recognize as "operational".
+const UNKNOWN_COPY = {
+  label: 'Status unknown',
+  headline: 'Current status is unknown',
+  detail: 'We could not confirm the current state of PostCoaster services.',
+};
+
+// The monitor writes at least once an hour, even when nothing changed. Past two
+// hours the monitor itself has stopped, so this page can no longer vouch for it.
+const MONITOR_SILENT_MS = 2 * 60 * 60 * 1000;
+
 const INCIDENT_STATUS_LABELS = {
   investigating: 'Investigating',
   identified: 'Identified',
@@ -80,7 +91,13 @@ function timeEl(value) {
   return node;
 }
 
-const stateCopy = (state) => STATE_COPY[state] || STATE_COPY.operational;
+const stateCopy = (state) => STATE_COPY[state] || UNKNOWN_COPY;
+// Unknown states borrow the amber "degraded" styling so status.css stays a copy.
+const stateStyle = (state) => (STATE_COPY[state] ? state : 'degraded');
+
+function monitorIsSilent(polledAt) {
+  return !(Date.now() - Date.parse(polledAt ?? '') <= MONITOR_SILENT_MS);
+}
 const incidentStatusLabel = (status) => INCIDENT_STATUS_LABELS[status] || status || '';
 
 function componentLabels(incident, services) {
@@ -112,7 +129,7 @@ function sectionHeading(eyebrow, heading, aside) {
 
 function serviceRow(service) {
   const article = el('article', 'pcs-service');
-  article.dataset.state = service.state || 'operational';
+  article.dataset.state = stateStyle(service.state);
 
   const title = el('div', 'pcs-service-title');
   const dot = el('span', 'pcs-state-dot');
@@ -212,9 +229,16 @@ function renderSnapshot(snapshot) {
   // reuses the in-app "stale snapshot" banner slot.
   if (snapshot.note) body.appendChild(el('div', 'pcs-stale', snapshot.note));
 
-  const copy = stateCopy(snapshot.overall);
+  // A known outage stays an outage; only an old "all clear" becomes unknown.
+  const silent = monitorIsSilent(snapshot.polledAt);
+  if (silent) {
+    body.appendChild(el('div', 'pcs-stale', 'Our status monitor has not reported recently. The details below may be out of date.'));
+  }
+  const state = silent && snapshot.overall === 'operational' ? 'unknown' : snapshot.overall;
+
+  const copy = stateCopy(state);
   const overall = el('section', 'pcs-overall');
-  overall.dataset.state = snapshot.overall || 'operational';
+  overall.dataset.state = stateStyle(state);
   overall.setAttribute('aria-labelledby', 'overall-heading');
   const icon = el('span', 'pcs-overall-icon');
   icon.setAttribute('aria-hidden', 'true');
