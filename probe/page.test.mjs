@@ -34,3 +34,10 @@ test('emergency probe runs dispatch-ref code and writes only to data', async () 
   assert.match(yml, /git add snapshot\.json[\s\S]*git diff --cached --quiet -- snapshot\.json/);
   assert.doesNotMatch(yml, /mkdir -p \.data/);
 });
+
+test('an unrecognized state or a silent monitor is never shown as operational', async () => {
+  const js = await readFile(path.join(ROOT, 'render.js'), 'utf8');
+  assert.match(js, /STATE_COPY\[state\] \|\| UNKNOWN_COPY/);
+  assert.doesNotMatch(js, /\|\| 'operational'|\|\| STATE_COPY\.operational/);
+  assert.match(js, /monitorIsSilent\(snapshot\.polledAt\)/);
+});
