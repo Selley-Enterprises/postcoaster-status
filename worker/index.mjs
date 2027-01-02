@@ -102,12 +102,24 @@ function jsonResponse(body, status = 200) {
   });
 }
 
+const GITHUB_FETCH_TIMEOUT_MS = 10_000;
+
+async function fetchWithTimeout(url, opts = {}, timeoutMs = GITHUB_FETCH_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...opts, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Read the current snapshot.json to recover the previous snapshot (for the
 // stale-fallback) AND its blob sha (needed to update the file). Missing file is
 // a valid first-run state.
 async function getExistingSnapshot({ owner, repo, branch, token }) {
   const url = `https://api.github.com/repos/${owner}/${repo}/contents/${SNAPSHOT_PATH}?ref=${encodeURIComponent(branch)}`;
-  const res = await fetch(url, { headers: ghHeaders(token) });
+  const res = await fetchWithTimeout(url, { headers: ghHeaders(token) });
   if (res.status === 404) return { sha: null, previous: null, raw: null };
   if (!res.ok) throw new Error(`GitHub GET contents failed: HTTP ${res.status} ${await res.text()}`);
   const body = await res.json();
@@ -126,7 +138,7 @@ async function getExistingSnapshot({ owner, repo, branch, token }) {
 // requires the inherited blob sha on the first PUT.
 async function ensureBranch({ owner, repo, branch, token, fromBranch = 'main' }) {
   const headers = ghHeaders(token);
-  const existing = await fetch(
+  const existing = await fetchWithTimeout(
     `https://api.github.com/repos/${owner}/${repo}/git/ref/heads/${encodeURIComponent(branch)}`,
     { headers },
   );
@@ -135,7 +147,7 @@ async function ensureBranch({ owner, repo, branch, token, fromBranch = 'main' })
     throw new Error(`GitHub GET ref ${branch} failed: HTTP ${existing.status} ${await existing.text()}`);
   }
 
-  const base = await fetch(
+  const base = await fetchWithTimeout(
     `https://api.github.com/repos/${owner}/${repo}/git/ref/heads/${encodeURIComponent(fromBranch)}`,
     { headers },
   );
@@ -143,7 +155,7 @@ async function ensureBranch({ owner, repo, branch, token, fromBranch = 'main' })
     throw new Error(`GitHub GET ref ${fromBranch} failed: HTTP ${base.status} ${await base.text()}`);
   }
   const { object } = await base.json();
-  const created = await fetch(`https://api.github.com/repos/${owner}/${repo}/git/refs`, {
+  const created = await fetchWithTimeout(`https://api.github.com/repos/${owner}/${repo}/git/refs`, {
     method: 'POST',
     headers,
     body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: object.sha }),
@@ -164,7 +176,7 @@ async function putSnapshot({ owner, repo, branch, token, sha, content }) {
     author: COMMITTER,
   };
   if (sha) payload.sha = sha;
-  const res = await fetch(url, { method: 'PUT', headers: ghHeaders(token), body: JSON.stringify(payload) });
+  const res = await fetchWithTimeout(url, { method: 'PUT', headers: ghHeaders(token), body: JSON.stringify(payload) });
   if (!res.ok) throw new Error(`GitHub PUT contents failed: HTTP ${res.status} ${await res.text()}`);
   return res.json();
 }
@@ -225,9 +237,8 @@ export default {
     );
   },
 
-  // On-demand run (wrangler dev / manual GET). This is a WRITE endpoint, so it
-  // is gated:
-  //   * PROBE_TRIGGER_SECRET unset → dry-run only; probe and report, never commit.
+  // On-demand run (wrangler dev / manual GET). This is a gated endpoint:
+  //   * PROBE_TRIGGER_SECRET unset → fail closed (403) with no probe and no commit.
   //   * set → caller must present it as `Authorization: Bearer <secret>` or
   //     `X-Probe-Secret: <secret>`, else 401 with no probe and no commit.
   //   * `?dryRun=1` → probe but never commit, even when authorized.
@@ -237,21 +248,22 @@ export default {
     const explicitDryRun = dryRunParam === '1' || dryRunParam === 'true' || dryRunParam === 'yes';
 
     const secret = env?.PROBE_TRIGGER_SECRET;
-    let dryRun = explicitDryRun;
-    let reason = explicitDryRun ? 'dryRun requested' : null;
-
     if (typeof secret !== 'string' || secret.length === 0) {
-      dryRun = true;
-      reason = explicitDryRun ? reason : 'PROBE_TRIGGER_SECRET not configured';
-    } else if (!secretsMatch(presentedSecret(request), secret)) {
+      return jsonResponse({ ok: false, error: 'on-demand trigger disabled' }, 403);
+    }
+    if (!secretsMatch(presentedSecret(request), secret)) {
       return jsonResponse({ ok: false, error: 'unauthorized' }, 401);
     }
+
+    const dryRun = explicitDryRun;
+    const reason = explicitDryRun ? 'dryRun requested' : null;
 
     try {
       const { snapshot, reason: commitReason, ...summary } = await runProbe(env, { dryRun });
       return jsonResponse({ ok: true, ...summary, commitReason, ...(reason ? { reason } : {}), snapshot });
     } catch (err) {
-      return jsonResponse({ ok: false, dryRun, error: String(err?.message || err) }, 500);
+      console.error('[probe] on-demand fetch failed:', err);
+      return jsonResponse({ ok: false, dryRun, error: 'probe failed' }, 500);
     }
   },
 };
